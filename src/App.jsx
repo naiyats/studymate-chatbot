@@ -1,5 +1,6 @@
-import ReactMarkdown from "react-markdown";
+
 import React, { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import { GoogleGenAI } from "@google/genai";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -21,6 +22,8 @@ import {
   PanelLeftClose,
   Paperclip,
 } from "lucide-react";
+
+import "./style.css";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 
@@ -95,7 +98,9 @@ export default function App() {
 
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => window.innerWidth > 768
+  );
   const [error, setError] = useState("");
 
   const [selectedDocument, setSelectedDocument] = useState(null);
@@ -106,7 +111,6 @@ export default function App() {
   const textareaRef = useRef(null);
 
   const activeChat = chats.find((chat) => chat.id === activeId);
-
   const messages = activeChat?.messages || [];
 
   useEffect(() => {
@@ -133,6 +137,12 @@ export default function App() {
     );
   };
 
+  const closeMobileSidebar = () => {
+    if (window.innerWidth <= 768) {
+      setSidebarOpen(false);
+    }
+  };
+
   const startNewChat = () => {
     const chat = newChat();
 
@@ -142,6 +152,15 @@ export default function App() {
     setError("");
     setSelectedDocument(null);
     setLoading(false);
+
+    closeMobileSidebar();
+  };
+
+  const selectChat = (chatId) => {
+    setActiveId(chatId);
+    setError("");
+    setSelectedDocument(null);
+    closeMobileSidebar();
   };
 
   const deleteChat = (chatId) => {
@@ -200,7 +219,11 @@ export default function App() {
           data,
         }).promise;
 
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+        for (
+          let pageNumber = 1;
+          pageNumber <= pdf.numPages;
+          pageNumber++
+        ) {
           const page = await pdf.getPage(pageNumber);
           const content = await page.getTextContent();
 
@@ -243,22 +266,25 @@ export default function App() {
     const prompt = text.trim();
     const documentToSend = selectedDocument;
 
-    if ((!prompt && !documentToSend) || loading || uploading) return;
-
-    const chatId = activeId || newChat().id;
-
-    if (!activeId) {
-      const chat = {
-        ...newChat(),
-        id: chatId,
-      };
-
-      setChats((prev) => [chat, ...prev]);
-      setActiveId(chatId);
+    if ((!prompt && !documentToSend) || loading || uploading) {
+      return;
     }
 
-    const currentChat = chats.find((chat) => chat.id === chatId);
-    const previousMessages = currentChat?.messages || [];
+    let chatId = activeId;
+    let previousMessages = [];
+
+    if (!chatId) {
+      const chat = newChat();
+      chatId = chat.id;
+      setChats((prev) => [chat, ...prev]);
+      setActiveId(chatId);
+    } else {
+      const currentChat = chats.find(
+        (chat) => chat.id === chatId
+      );
+
+      previousMessages = currentChat?.messages || [];
+    }
 
     const displayPrompt =
       prompt ||
@@ -286,15 +312,30 @@ export default function App() {
       assistantMessage,
     ];
 
-    updateChat(chatId, (chat) => ({
-      messages: updatedMessages,
-      title:
-        chat.messages.length === 0
-          ? displayPrompt.slice(0, 35) ||
-            documentToSend?.name ||
-            "Percakapan baru"
-          : chat.title,
-    }));
+    if (!activeId) {
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === chatId
+            ? {
+                ...chat,
+                messages: updatedMessages,
+                title: displayPrompt.slice(0, 35),
+                updatedAt: Date.now(),
+              }
+            : chat
+        )
+      );
+    } else {
+      updateChat(chatId, (chat) => ({
+        messages: updatedMessages,
+        title:
+          chat.messages.length === 0
+            ? displayPrompt.slice(0, 35) ||
+              documentToSend?.name ||
+              "Percakapan baru"
+            : chat.title,
+      }));
+    }
 
     setInput("");
     setSelectedDocument(null);
@@ -363,7 +404,6 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
 
       for await (const chunk of stream) {
         const chunkText = chunk.text || "";
-
         fullResponse += chunkText;
 
         updateChat(chatId, (chat) => ({
@@ -384,7 +424,9 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
           message.id === assistantMessage.id
             ? {
                 ...message,
-                text: fullResponse || "Maaf, saya belum bisa memberikan jawaban.",
+                text:
+                  fullResponse ||
+                  "Maaf, saya belum bisa memberikan jawaban.",
                 streaming: false,
               }
             : message
@@ -419,33 +461,25 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
     }
   };
 
-  const formatMessage = (text) => {
-    return text.split("\n").map((line, index) => (
-      <React.Fragment key={index}>
-        {line}
-        {index !== text.split("\n").length - 1 && <br />}
-      </React.Fragment>
-    ));
-  };
-
   return (
     <div className="app-container">
-      <aside className={`sidebar ${sidebarOpen ? "open" : "closed"}`}>
+      <aside
+        className={`sidebar ${sidebarOpen ? "open" : "closed"}`}
+      >
         <div className="sidebar-header">
           <div className="brand">
             <div className="brand-icon">
               <GraduationCap size={22} />
             </div>
 
-            {sidebarOpen && (
-              <span className="brand-name">StudyMate</span>
-            )}
+            <span className="brand-name">StudyMate</span>
           </div>
 
           <button
             className="icon-btn sidebar-toggle"
-            onClick={() => setSidebarOpen(!sidebarOpen)}
+            onClick={() => setSidebarOpen(false)}
             title="Tutup sidebar"
+            aria-label="Tutup sidebar"
           >
             <PanelLeftClose size={19} />
           </button>
@@ -453,69 +487,70 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
 
         <button className="new-chat-btn" onClick={startNewChat}>
           <Plus size={18} />
-          {sidebarOpen && <span>New Chat</span>}
+          <span>New Chat</span>
         </button>
 
-        {sidebarOpen && (
-          <>
-            <div className="sidebar-section-title">
-              Recent Chats
+        <div className="sidebar-section-title">
+          Recent Chats
+        </div>
+
+        <div className="chat-history">
+          {chats.map((chat) => (
+            <div
+              key={chat.id}
+              className={`history-item ${
+                activeId === chat.id ? "active" : ""
+              }`}
+              onClick={() => selectChat(chat.id)}
+            >
+              <MessageSquare size={16} />
+
+              <span className="history-title">
+                {chat.title}
+              </span>
+
+              <button
+                className="delete-chat-btn"
+                title="Hapus chat"
+                aria-label="Hapus chat"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  deleteChat(chat.id);
+                }}
+              >
+                <Trash2 size={15} />
+              </button>
             </div>
+          ))}
+        </div>
 
-            <div className="chat-history">
-              {chats.map((chat) => (
-                <div
-                  key={chat.id}
-                  className={`history-item ${
-                    activeId === chat.id ? "active" : ""
-                  }`}
-                  onClick={() => {
-                    setActiveId(chat.id);
-                    setError("");
-                    setSelectedDocument(null);
-                  }}
-                >
-                  <MessageSquare size={16} />
-
-                  <span className="history-title">
-                    {chat.title}
-                  </span>
-
-                  <button
-                    className="delete-chat-btn"
-                    title="Hapus chat"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      deleteChat(chat.id);
-                    }}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="sidebar-bottom">
-              <div className="sidebar-brand-small">
-                <Sparkles size={15} />
-                <span>Your AI Study Partner</span>
-              </div>
-            </div>
-          </>
-        )}
+        <div className="sidebar-bottom">
+          <div className="sidebar-brand-small">
+            <Sparkles size={15} />
+            <span>Your AI Study Partner</span>
+          </div>
+        </div>
       </aside>
+
+      {sidebarOpen && (
+        <button
+          className="sidebar-backdrop"
+          aria-label="Tutup menu"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
       <main className="main-content">
         <header className="topbar">
           <div className="topbar-left">
-            {!sidebarOpen && (
-              <button
-                className="icon-btn"
-                onClick={() => setSidebarOpen(true)}
-              >
-                <Menu size={20} />
-              </button>
-            )}
+            <button
+              className="icon-btn menu-btn"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Buka menu"
+              title="Buka menu"
+            >
+              <Menu size={20} />
+            </button>
 
             <div className="topbar-title">
               <span>StudyMate</span>
@@ -527,6 +562,7 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
             className="icon-btn"
             onClick={startNewChat}
             title="Percakapan baru"
+            aria-label="Percakapan baru"
           >
             <Plus size={20} />
           </button>
@@ -591,10 +627,14 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
                     )}
 
                     <div className="message-bubble">
-                      <ReactMarkdown>{message.text}</ReactMarkdown>
+                      <ReactMarkdown>
+                        {message.text}
+                      </ReactMarkdown>
 
                       {message.streaming && (
-                        <span className="streaming-cursor">▍</span>
+                        <span className="streaming-cursor">
+                          ▍
+                        </span>
                       )}
                     </div>
                   </div>
@@ -608,7 +648,10 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
           {error && (
             <div className="error-message">
               <span>{error}</span>
-              <button onClick={() => setError("")}>
+              <button
+                onClick={() => setError("")}
+                aria-label="Tutup pesan error"
+              >
                 <X size={15} />
               </button>
             </div>
@@ -631,6 +674,7 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
                 type="button"
                 onClick={() => setSelectedDocument(null)}
                 title="Hapus dokumen"
+                aria-label="Hapus dokumen"
               >
                 <X size={17} />
               </button>
@@ -659,6 +703,7 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || loading}
               title="Upload dokumen"
+              aria-label="Upload dokumen"
             >
               <Paperclip size={19} />
             </button>
@@ -682,6 +727,7 @@ Gunakan isi dokumen tersebut sebagai konteks utama untuk menjawab pertanyaan pen
                 uploading
               }
               title="Kirim pesan"
+              aria-label="Kirim pesan"
             >
               <Send size={18} />
             </button>
